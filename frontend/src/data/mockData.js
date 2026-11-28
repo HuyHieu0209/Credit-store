@@ -21,3 +21,33 @@ export const INITIAL_PROFILES = [
   { id: 'usr-004', full_name: 'Phạm Ngọc Lan', email: 'ngoclan.pham@saigonmedia.vn', role: 'user', credit_balance: 8900, created_at: '2026-11-08T16:20:00Z' },
   { id: 'usr-admin', full_name: 'Đặng Quốc Bảo', email: 'admin@credithub.vn', role: 'admin', credit_balance: 25000, created_at: '2026-09-01T08:00:00Z' },
 ]
+
+export const INITIAL_PACKAGES = [
+  {
+    id: 'pkg-starter', name: 'Gói Khởi Đầu', slug: 'goi-khoi-dau',
+    target_audience: 'Dành cho cá nhân trải nghiệm nhanh', credits: 500,
+    price_vnd: 100000, is_popular: false, is_active: true, sort_order: 1,
+    features: ['Cộng ngay 500 Credits vào ví sau khi chuyển khoản', 'Không giới hạn thời gian sử dụng số dư', 'Xuất biên lai điện tử qua email', 'Hỗ trợ đối soát giao dịch SePay 24/7'],
+  },
+  {
+    id: 'pkg-standard', name: 'Gói Tiêu Chuẩn', slug: 'goi-tieu-chuan',
+    target_audience: 'Phù hợp cho người dùng thường xuyên', credits: 1500,
+    price_vnd: 270000, is_popular: false, is_active: true, sort_order: 2,
+    features: ['Tiết kiệm 10% so với Gói Khởi Đầu', 'Tặng 1.500 Credits sử dụng mọi tính năng', 'Tốc độ xử lý ưu tiên trong giờ cao điểm', 'Lưu trữ lịch sử giao dịch trọn đời'],
+  },
+  {
+    id: 'pkg-pro', name: 'Gói Chuyên Nghiệp', slug: 'goi-chuyen-nghiep',
+    target_audience: 'Tối ưu chi phí cho đội nhóm & freelancer', credits: 5000,
+    price_vnd: 790000, is_popular: true, is_active: true, sort_order: 3,
+    features: ['Tiết kiệm 21% đơn giá mỗi credit (158đ/credit)', '5.000 Credits cộng tự động trong 5 giây', 'Hỗ trợ kỹ thuật ưu tiên qua Zalo & Email', 'Xuất hóa đơn VAT theo thông tin doanh nghiệp'],
+  },
+  {
+    id: 'pkg-enterprise', name: 'Gói Doanh Nghiệp', slug: 'goi-doanh-nghiep',
+    target_audience: 'Sản lượng lớn cho vận hành doanh nghiệp', credits: 15000,
+    price_vnd: 2100000, is_popular: false, is_active: true, sort_order: 4,
+    features: ['Đơn giá tốt nhất chỉ 140đ / credit', '15.000 Credits sẵn sàng cho toàn bộ hệ thống', 'Hỗ trợ đối soát nhanh và cấp hạn mức riêng', 'Hợp đồng & hóa đơn VAT đầy đủ trong ngày'],
+  },
+]
+
+export const formatNumber = (value) => Number(value || 0).toLocaleString('vi-VN')
+export const formatVND = (value) => `${formatNumber(value)}₫`

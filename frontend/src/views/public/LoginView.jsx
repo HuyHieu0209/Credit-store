@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ErrorBanner } from '../../components/StateFeedback.jsx'
+import './StorefrontView.css'
 
 function Icon({ name, ...props }) {
   const paths = {
@@ -160,6 +161,7 @@ export function LoginView({
             Đăng ký ngay
           </button>
         </p>
+        <button className="login-store-link" type="button" onClick={() => onNavigate('storefront')}>← Quay lại cửa hàng credit</button>
       </section>
 
       <footer className="login-footer">© 2026 CreditHub <span>·</span> Thanh toán an toàn cùng SePay</footer>

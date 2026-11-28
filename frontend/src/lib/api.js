@@ -2,6 +2,7 @@
  * Giao tiếp với backend Express server (chạy tại http://localhost:9999)
  */
 
+// 1. Lấy thông tin profile
 export async function fetchUserProfile(token) {
   try {
     const res = await fetch('/api/auth/profile', {
@@ -20,6 +21,7 @@ export async function fetchUserProfile(token) {
   }
 }
 
+// 2. Đăng ký tài khoản
 export async function registerUserBackend({ fullName, email, password }) {
   try {
     const res = await fetch('/api/auth/register', {
@@ -39,26 +41,7 @@ export async function registerUserBackend({ fullName, email, password }) {
   }
 }
 
-export async function syncUserProfile(token) {
-  try {
-    const res = await fetch('/api/auth/sync-profile', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-    })
-    const data = await res.json()
-    if (!res.ok) {
-      return { error: data.error }
-    }
-    return { data: data.profile, error: null }
-  } catch (err) {
-    return { error: err.message }
-  }
-}
-
-// 03. Quên mật khẩu & Gửi mã OTP
+// 3. Màn hình 03: Quên mật khẩu & Gửi mã OTP
 export async function requestForgotOtp(email) {
   try {
     const res = await fetch('/api/auth/forgot-password', {
@@ -76,7 +59,7 @@ export async function requestForgotOtp(email) {
   }
 }
 
-// 03. Xác thực mã OTP
+// 4. Màn hình 03: Xác thực mã OTP
 export async function verifyForgotOtp(email, otp) {
   try {
     const res = await fetch('/api/auth/verify-otp', {
@@ -94,7 +77,7 @@ export async function verifyForgotOtp(email, otp) {
   }
 }
 
-// 04. Đặt lại mật khẩu mới
+// 5. Màn hình 04: Đặt lại mật khẩu mới
 export async function submitResetPassword({ email, resetToken, newPassword }) {
   try {
     const res = await fetch('/api/auth/reset-password', {
@@ -109,5 +92,57 @@ export async function submitResetPassword({ email, resetToken, newPassword }) {
     return { success: true, message: data.message }
   } catch (err) {
     return { error: 'Lỗi kết nối máy chủ khi cập nhật mật khẩu: ' + err.message }
+  }
+}
+
+// 6. Màn hình 05: Danh sách sản phẩm / gói credit từ Supabase
+export async function fetchPackages() {
+  try {
+    const res = await fetch('/api/packages')
+    const data = await res.json()
+    if (!res.ok) {
+      throw new Error(data.error || 'Không thể tải danh sách gói credit.')
+    }
+    return { data: data.packages || [], error: null }
+  } catch (err) {
+    return { data: null, error: err.message }
+  }
+}
+
+// 7. Màn hình 06: Chi tiết gói credit
+export async function fetchPackageById(id) {
+  try {
+    const res = await fetch(`/api/packages/${id}`)
+    const data = await res.json()
+    if (!res.ok) {
+      throw new Error(data.error || 'Không thể tải thông tin gói.')
+    }
+    return { data: data.package, error: null }
+  } catch (err) {
+    return { data: null, error: err.message }
+  }
+}
+
+// 8. Màn hình 06: Tạo đơn hàng thật vào bảng orders
+export async function createOrder({ packageId, quantity, buyerName, buyerEmail, token }) {
+  try {
+    const headers = { 'Content-Type': 'application/json' }
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`
+    }
+
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ packageId, quantity, buyerName, buyerEmail }),
+    })
+
+    const data = await res.json()
+    if (!res.ok) {
+      return { error: data.error || 'Không thể tạo đơn hàng.' }
+    }
+    return { success: true, order: data.order, package: data.package }
+  } catch (err) {
+    return { error: 'Lỗi kết nối máy chủ khi tạo đơn hàng: ' + err.message }
   }
 }

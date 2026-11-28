@@ -26,11 +26,9 @@ const supabaseAdmin = createClient(supabaseUrl, supabaseSecretKey, {
   },
 });
 
-// Cache tạm thời lưu trữ mã OTP trong bộ nhớ (Hỗ trợ xác thực OTP mượt mà)
-// Cấu trúc: email -> { otp, expiresAt, verified, resetToken }
+// Cache tạm thời lưu trữ mã OTP trong bộ nhớ
 const otpStore = new Map();
 
-// Dọn dẹp OTP hết hạn định kỳ
 setInterval(() => {
   const now = Date.now();
   for (const [email, data] of otpStore.entries()) {
@@ -40,7 +38,7 @@ setInterval(() => {
   }
 }, 60 * 1000);
 
-// Middleware xác thực JWT token từ client (gửi qua header Authorization: Bearer <token>)
+// Middleware xác thực JWT token từ client (nếu có)
 async function authenticateToken(req, res, next) {
   const authHeader = req.headers.authorization;
   const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
@@ -62,12 +60,209 @@ async function authenticateToken(req, res, next) {
   }
 }
 
-// 1. Health check
+// Middleware tùy chọn: lấy user nếu có token hợp lệ
+async function optionalAuth(req, res, next) {
+  const authHeader = req.headers.authorization;
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  if (!token) return next();
+
+  try {
+    const { data: { user } } = await supabaseAdmin.auth.getUser(token);
+    if (user) req.user = user;
+  } catch {
+    // Bỏ qua lỗi nếu token không hợp lệ
+  }
+  next();
+}
+
+// Helper: Chuẩn hóa dữ liệu gói credit tương thích với giao diện Storefront & Checkout
+function normalizePackage(pkg) {
+  const defaultFeatures = [
+    `Cộng ngay ${pkg.credits.toLocaleString('vi-VN')} Credits vào tài khoản`,
+    'Không giới hạn thời gian sử dụng số dư',
+    'Thanh toán chuyển khoản quét mã VietQR qua SePay',
+    'Hỗ trợ xuất hóa đơn và đối soát nhanh 24/7',
+  ];
+
+  return {
+    id: pkg.id,
+    name: pkg.title,
+    title: pkg.title,
+    slug: (pkg.title || '').toLowerCase().replace(/[^a-z0-9]/g, '-'),
+    target_audience: pkg.description || 'Gói nạp credit tiêu chuẩn',
+    description: pkg.description || 'Gói nạp credit tiêu chuẩn',
+    credits: pkg.credits,
+    price_vnd: pkg.price,
+    price: pkg.price,
+    is_popular: pkg.credits === 5000,
+    is_active: pkg.is_active ?? true,
+    sort_order: pkg.price,
+    features: defaultFeatures,
+    created_at: pkg.created_at,
+  };
+}
+
+// ==================== 1. HEALTH CHECK ====================
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', message: 'Credit-store backend is running' });
+  res.json({ status: 'ok', message: 'Credit-store backend is running on port ' + PORT });
 });
 
-// 2. Lấy hoặc tự tạo thông tin profile người dùng hiện tại (Hỗ trợ cả đăng nhập email và Google OAuth)
+// ==================== 2. MÀN HÌNH 05: DANH SÁCH GÓI CREDIT (STOREFRONT) ====================
+app.get('/api/packages', async (req, res) => {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('credit_packages')
+      .select('*')
+      .eq('is_active', true)
+      .order('price', { ascending: true });
+
+    if (error) {
+      console.error('Lỗi lấy danh sách gói:', error);
+      return res.status(500).json({ error: 'Không thể tải danh sách gói credit: ' + error.message });
+    }
+
+    const packages = (data || []).map(normalizePackage);
+    return res.json({ packages });
+  } catch (err) {
+    console.error('Lỗi máy chủ khi lấy gói credit:', err);
+    return res.status(500).json({ error: 'Lỗi máy chủ khi lấy danh sách gói.' });
+  }
+});
+
+// ==================== 3. MÀN HÌNH 06: CHI TIẾT GÓI CREDIT ====================
+app.get('/api/packages/:id', async (req, res) => {
+  const { id } = req.params;
+  try {
+    const { data: pkg, error } = await supabaseAdmin
+      .from('credit_packages')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (error || !pkg) {
+      return res.status(404).json({ error: 'Không tìm thấy gói credit này.' });
+    }
+
+    return res.json({ package: normalizePackage(pkg) });
+  } catch (err) {
+    return res.status(500).json({ error: 'Lỗi máy chủ khi lấy thông tin gói.' });
+  }
+});
+
+// ==================== 4. MÀN HÌNH 06: TẠO ĐƠN HÀNG (NÚT MUA HÀNG) ====================
+app.post('/api/orders', optionalAuth, async (req, res) => {
+  const { packageId, quantity = 1, buyerName, buyerEmail } = req.body;
+
+  if (!packageId) {
+    return res.status(400).json({ error: 'Vui lòng chọn gói credit cần mua.' });
+  }
+
+  const numQuantity = Math.max(1, parseInt(quantity, 10) || 1);
+
+  try {
+    // 1. Kiểm tra gói credit trong database
+    const { data: pkg, error: pkgError } = await supabaseAdmin
+      .from('credit_packages')
+      .select('*')
+      .eq('id', packageId)
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (pkgError || !pkg) {
+      return res.status(404).json({ error: 'Gói credit không tồn tại hoặc đã tạm dừng bán.' });
+    }
+
+    // 2. Xác định tài khoản mua (user_id)
+    let userId = req.user?.id;
+
+    if (!userId && buyerEmail) {
+      // Tìm profile theo email của người mua nếu chưa truyền token
+      const cleanEmail = buyerEmail.trim().toLowerCase();
+      const { data: userProfile } = await supabaseAdmin
+        .from('profiles')
+        .select('id')
+        .eq('email', cleanEmail)
+        .maybeSingle();
+
+      if (userProfile) {
+        userId = userProfile.id;
+      }
+    }
+
+    if (!userId) {
+      return res.status(401).json({ error: 'Vui lòng đăng nhập trước khi tạo đơn hàng.' });
+    }
+
+    // 3. Tính toán tổng tiền và số credits
+    const totalPrice = pkg.price * numQuantity;
+    const totalCredits = pkg.credits * numQuantity;
+    const orderCode = `DH${Date.now().toString().slice(-8)}`;
+
+    // 4. Tạo bản ghi đơn hàng thật trong bảng orders
+    const newOrder = {
+      order_code: orderCode,
+      user_id: userId,
+      package_id: pkg.id,
+      amount: totalPrice,
+      credits_granted: totalCredits,
+      status: 'pending', // Chờ thanh toán
+      created_at: new Date().toISOString(),
+    };
+
+    const { data: createdOrder, error: orderError } = await supabaseAdmin
+      .from('orders')
+      .insert(newOrder)
+      .select('*')
+      .single();
+
+    if (orderError) {
+      console.error('Lỗi tạo đơn hàng trong orders:', orderError);
+      return res.status(500).json({ error: 'Không thể tạo đơn hàng: ' + orderError.message });
+    }
+
+    // 5. Nội dung chuyển khoản QR SePay (SEVQR <mã-đơn>)
+    const transferContent = `SEVQR ${orderCode}`;
+
+    return res.status(201).json({
+      success: true,
+      message: 'Tạo đơn hàng thành công!',
+      order: {
+        ...createdOrder,
+        package_name: pkg.title,
+        quantity: numQuantity,
+        transfer_content: transferContent,
+        buyer_name: buyerName || req.user?.user_metadata?.full_name || 'Khách hàng',
+        buyer_email: buyerEmail || req.user?.email,
+      },
+      package: normalizePackage(pkg),
+    });
+  } catch (err) {
+    console.error('Lỗi xử lý tạo đơn hàng:', err);
+    return res.status(500).json({ error: 'Lỗi máy chủ khi tạo đơn hàng.' });
+  }
+});
+
+// ==================== 5. CHI TIẾT ĐƠN HÀNG ====================
+app.get('/api/orders/:id', optionalAuth, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const { data: order, error } = await supabaseAdmin
+      .from('orders')
+      .select('*, credit_packages(*), profiles(full_name, email)')
+      .or(`id.eq.${id},order_code.eq.${id}`)
+      .maybeSingle();
+
+    if (error || !order) {
+      return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
+    }
+
+    return res.json({ order });
+  } catch (err) {
+    return res.status(500).json({ error: 'Lỗi máy chủ khi truy vấn đơn hàng.' });
+  }
+});
+
+// ==================== 6. AUTH ROUTES (PROFILE & REGISTER) ====================
 app.get('/api/auth/profile', authenticateToken, async (req, res) => {
   const user = req.user;
 
@@ -79,7 +274,6 @@ app.get('/api/auth/profile', authenticateToken, async (req, res) => {
       .maybeSingle();
 
     if (selectError) {
-      console.error('Lỗi truy vấn profiles:', selectError);
       return res.status(500).json({ error: `Lỗi truy vấn hồ sơ: ${selectError.message}` });
     }
 
@@ -87,8 +281,6 @@ app.get('/api/auth/profile', authenticateToken, async (req, res) => {
       return res.json({ profile });
     }
 
-    // Nếu chưa có profile trong profiles (do mới đăng nhập lần đầu qua Google hoặc đăng ký chưa tạo profile)
-    // Tự động tạo hồ sơ mặc định với role: 'user'
     const defaultFullName =
       user.user_metadata?.full_name ||
       user.user_metadata?.name ||
@@ -111,18 +303,15 @@ app.get('/api/auth/profile', authenticateToken, async (req, res) => {
       .single();
 
     if (insertError) {
-      console.error('Lỗi khởi tạo hồ sơ:', insertError);
       return res.status(500).json({ error: `Không thể tạo hồ sơ mới: ${insertError.message}` });
     }
 
     return res.status(201).json({ profile: insertedProfile });
   } catch (err) {
-    console.error('Lỗi xử lý profile:', err);
     return res.status(500).json({ error: 'Lỗi máy chủ khi lấy thông tin hồ sơ.' });
   }
 });
 
-// 3. API Đăng ký tài khoản (hỗ trợ tạo tài khoản kèm profile tự động với role User)
 app.post('/api/auth/register', async (req, res) => {
   const { fullName, email, password } = req.body;
 
@@ -140,7 +329,6 @@ app.post('/api/auth/register', async (req, res) => {
   const cleanFullName = fullName.trim();
 
   try {
-    // Kiểm tra xem email đã tồn tại trong auth.users chưa
     const { data: userList, error: listError } = await supabaseAdmin.auth.admin.listUsers();
     if (!listError && userList?.users) {
       const existing = userList.users.find(u => u.email?.toLowerCase() === cleanEmail);
@@ -149,7 +337,6 @@ app.post('/api/auth/register', async (req, res) => {
       }
     }
 
-    // Tạo tài khoản trong Supabase Auth bằng Admin API (tự động verify email để user có thể đăng nhập ngay)
     const { data: createdAuth, error: createError } = await supabaseAdmin.auth.admin.createUser({
       email: cleanEmail,
       password: password,
@@ -163,18 +350,13 @@ app.post('/api/auth/register', async (req, res) => {
 
     const newUser = createdAuth.user;
 
-    // Tạo profile cho user trong bảng public.profiles với role 'user'
-    const { error: profileError } = await supabaseAdmin.from('profiles').upsert({
+    await supabaseAdmin.from('profiles').upsert({
       id: newUser.id,
       full_name: cleanFullName,
       email: cleanEmail,
       role: 'user',
       credit_balance: 0,
     }, { onConflict: 'id' });
-
-    if (profileError) {
-      console.warn('Cảnh báo: Không thể tạo profile ngay lập tức:', profileError.message);
-    }
 
     return res.status(201).json({
       success: true,
@@ -186,12 +368,11 @@ app.post('/api/auth/register', async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('Lỗi xử lý đăng ký:', err);
     return res.status(500).json({ error: 'Lỗi máy chủ khi đăng ký tài khoản.' });
   }
 });
 
-// 4. API Yêu cầu mã OTP khôi phục mật khẩu (Màn hình 03: Quên mật khẩu & OTP)
+// ==================== 7. QUÊN MẬT KHẨU & OTP ====================
 app.post('/api/auth/forgot-password', async (req, res) => {
   const { email } = req.body;
   if (!email || !email.includes('@')) {
@@ -201,7 +382,6 @@ app.post('/api/auth/forgot-password', async (req, res) => {
   const cleanEmail = email.trim().toLowerCase();
 
   try {
-    // 1. Kiểm tra tài khoản có tồn tại không
     const { data: userList, error: listError } = await supabaseAdmin.auth.admin.listUsers();
     if (listError) throw listError;
 
@@ -210,11 +390,9 @@ app.post('/api/auth/forgot-password', async (req, res) => {
       return res.status(404).json({ error: 'Không tìm thấy tài khoản tương ứng với email này.' });
     }
 
-    // 2. Tạo mã OTP 6 chữ số ngẫu nhiên an toàn
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = Date.now() + 10 * 60 * 1000; // Hết hạn sau 10 phút
+    const expiresAt = Date.now() + 10 * 60 * 1000;
 
-    // Lưu vào bộ nhớ tạm
     otpStore.set(cleanEmail, {
       userId: user.id,
       otp,
@@ -223,34 +401,28 @@ app.post('/api/auth/forgot-password', async (req, res) => {
       resetToken: null,
     });
 
-    // In mã OTP ra màn hình console của backend để dễ dàng test / debug
     console.log(`\n========================================`);
     console.log(`[AUTH OTP RECOVERY]`);
     console.log(`Email nhận: ${cleanEmail}`);
     console.log(`MÃ OTP (6 số): >>> ${otp} <<<`);
-    console.log(`Thời hạn: 10 phút`);
     console.log(`========================================\n`);
 
-    // Gửi yêu cầu recovery qua Supabase (nếu có cấu hình SMTP)
     try {
       await supabaseAdmin.auth.resetPasswordForEmail(cleanEmail);
-    } catch (e) {
-      // Bỏ qua lỗi gửi mail của Supabase nếu chưa config SMTP
+    } catch {
+      // Bỏ qua lỗi gửi mail nếu chưa cấu hình custom SMTP
     }
 
     return res.json({
       success: true,
-      message: 'Mã OTP xác thực đã được gửi tới email của bạn (Vui lòng kiểm tra hộp thư hoặc xem log console backend nếu đang test).',
-      // Gửi kèm OTP khi ở chế độ development để người dùng có thể test dễ dàng
+      message: 'Mã OTP xác thực đã được gửi tới email của bạn.',
       devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
     });
   } catch (err) {
-    console.error('Lỗi yêu cầu OTP:', err);
     return res.status(500).json({ error: 'Không thể gửi mã OTP. Vui lòng thử lại sau.' });
   }
 });
 
-// 5. API Xác thực mã OTP (Màn hình 03: Xác thực mã)
 app.post('/api/auth/verify-otp', async (req, res) => {
   const { email, otp } = req.body;
   if (!email || !otp) {
@@ -262,19 +434,18 @@ app.post('/api/auth/verify-otp', async (req, res) => {
 
   const record = otpStore.get(cleanEmail);
   if (!record) {
-    return res.status(400).json({ error: 'Yêu cầu OTP không tồn tại hoặc đã hết hạn. Vui lòng bấm gửi lại mã.' });
+    return res.status(400).json({ error: 'Yêu cầu OTP không tồn tại hoặc đã hết hạn.' });
   }
 
   if (Date.now() > record.expiresAt) {
     otpStore.delete(cleanEmail);
-    return res.status(400).json({ error: 'Mã OTP đã hết thời hạn sử dụng. Vui lòng lấy mã mới.' });
+    return res.status(400).json({ error: 'Mã OTP đã hết thời hạn sử dụng.' });
   }
 
   if (record.otp !== cleanOtp) {
     return res.status(400).json({ error: 'Mã OTP không chính xác. Vui lòng kiểm tra lại.' });
   }
 
-  // Đánh dấu đã xác thực và sinh resetToken một lần
   const resetToken = crypto.randomBytes(32).toString('hex');
   record.verified = true;
   record.resetToken = resetToken;
@@ -287,7 +458,6 @@ app.post('/api/auth/verify-otp', async (req, res) => {
   });
 });
 
-// 6. API Đặt lại mật khẩu mới sau khi xác thực OTP (Màn hình 04: Đặt lại mật khẩu)
 app.post('/api/auth/reset-password', async (req, res) => {
   const { email, resetToken, newPassword } = req.body;
 
@@ -303,11 +473,10 @@ app.post('/api/auth/reset-password', async (req, res) => {
   const record = otpStore.get(cleanEmail);
 
   if (!record || !record.verified || record.resetToken !== resetToken) {
-    return res.status(403).json({ error: 'Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại OTP.' });
+    return res.status(403).json({ error: 'Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.' });
   }
 
   try {
-    // Cập nhật mật khẩu mới cho user trong Supabase Auth
     const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(record.userId, {
       password: newPassword,
     });
@@ -316,7 +485,6 @@ app.post('/api/auth/reset-password', async (req, res) => {
       return res.status(400).json({ error: `Không thể đổi mật khẩu: ${updateError.message}` });
     }
 
-    // Xóa session OTP sau khi đổi mật khẩu thành công
     otpStore.delete(cleanEmail);
 
     return res.json({
@@ -324,40 +492,7 @@ app.post('/api/auth/reset-password', async (req, res) => {
       message: 'Mật khẩu đã được cập nhật thành công! Bạn có thể đăng nhập bằng mật khẩu mới.',
     });
   } catch (err) {
-    console.error('Lỗi đặt lại mật khẩu:', err);
     return res.status(500).json({ error: 'Lỗi máy chủ khi cập nhật mật khẩu.' });
-  }
-});
-
-// 7. API Đồng bộ profile sau khi client đăng nhập
-app.post('/api/auth/sync-profile', authenticateToken, async (req, res) => {
-  const user = req.user;
-
-  try {
-    const defaultFullName =
-      user.user_metadata?.full_name ||
-      user.user_metadata?.name ||
-      user.email?.split('@')[0] ||
-      'Khách hàng';
-
-    const { data: profile, error } = await supabaseAdmin
-      .from('profiles')
-      .upsert({
-        id: user.id,
-        full_name: defaultFullName,
-        email: user.email,
-        role: 'user',
-      }, { onConflict: 'id', ignoreDuplicates: true })
-      .select()
-      .maybeSingle();
-
-    if (error) {
-      return res.status(500).json({ error: error.message });
-    }
-
-    return res.json({ success: true, profile });
-  } catch (err) {
-    return res.status(500).json({ error: err.message });
   }
 });
 
