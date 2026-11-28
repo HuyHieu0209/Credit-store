@@ -3,7 +3,9 @@ import { LoginView } from './views/public/LoginView.jsx'
 import { RegisterView } from './views/public/RegisterView.jsx'
 import { ForgotPasswordOtpView } from './views/public/ForgotPasswordOtpView.jsx'
 import { ResetPasswordView } from './views/public/ResetPasswordView.jsx'
-import { SCREENS_META } from './data/mockData.js'
+import { PackageCheckoutView } from './views/public/PackageCheckoutView.jsx'
+import { StorefrontView } from './views/public/StorefrontView.jsx'
+import { INITIAL_PACKAGES, SCREENS_META } from './data/mockData.js'
 import { supabase } from './lib/supabase.js'
 import {
   fetchUserProfile,
@@ -36,7 +38,7 @@ function formatAuthError(msg) {
 }
 
 export default function App() {
-  const [screen, setScreen] = useState('login')
+  const [screen, setScreen] = useState('storefront')
   const [session, setSession] = useState(null)
   const [currentUser, setCurrentUser] = useState(null)
   const [authError, setAuthError] = useState(null)
@@ -44,6 +46,9 @@ export default function App() {
 
   // Lưu trữ dữ liệu phiên khôi phục mật khẩu (Email và ResetToken sau khi xác thực OTP)
   const [resetFlowData, setResetFlowData] = useState({ email: '', resetToken: '' })
+  const [selectedPackageId, setSelectedPackageId] = useState('pkg-pro')
+  const [pendingPurchase, setPendingPurchase] = useState(false)
+  const [createdOrder, setCreatedOrder] = useState(null)
 
   // 1. Khởi tạo session ban đầu và lắng nghe sự thay đổi Auth State (hỗ trợ cả Google OAuth redirect)
   useEffect(() => {
@@ -120,7 +125,7 @@ export default function App() {
       if (profile) {
         setAuthError(null)
         setCurrentUser(profile)
-        setScreen(profile.role === 'admin' ? 'admin-dashboard' : 'user-dashboard')
+        setScreen(pendingPurchase ? 'checkout' : 'storefront')
         setLoadingProfile(false)
       } else {
         const errMsg =
@@ -218,7 +223,42 @@ export default function App() {
     await supabase.auth.signOut()
     setCurrentUser(null)
     setSession(null)
-    setScreen('login')
+    setPendingPurchase(false)
+    setScreen('storefront')
+  }
+
+  const handleSelectPackage = (packageId) => {
+    setSelectedPackageId(packageId)
+    setCreatedOrder(null)
+    if (!currentUser) {
+      setPendingPurchase(true)
+      setScreen('login')
+      return
+    }
+    setScreen('checkout')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleCreateOrder = (packageId, quantity, buyerName, buyerEmail) => {
+    const pkg = INITIAL_PACKAGES.find((item) => item.id === packageId)
+    if (!pkg || !currentUser) return
+    const orderCode = `DH${Date.now().toString().slice(-8)}`
+    setCreatedOrder({
+      id: `demo-${Date.now()}`,
+      order_code: orderCode,
+      user_id: currentUser.id,
+      user_name: buyerName || currentUser.full_name || currentUser.email,
+      user_email: buyerEmail || currentUser.email,
+      package_id: pkg.id,
+      package_name: pkg.name,
+      quantity,
+      credits_amount: pkg.credits * quantity,
+      amount_vnd: pkg.price_vnd * quantity,
+      status: 'pending',
+      transfer_content: `SEVQR ${orderCode}`,
+    })
+    setScreen('order-created')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   // Trạng thái đang tải tài khoản
@@ -235,6 +275,10 @@ export default function App() {
 
   // Nếu chưa đăng nhập: Điều hướng qua các màn hình 01, 02, 03, 04
   if (!session || !currentUser) {
+    if (screen === 'storefront') {
+      return <StorefrontView packages={INITIAL_PACKAGES} onSelectPackage={handleSelectPackage} onNavigate={setScreen} />
+    }
+
     // 02: Màn hình Đăng ký
     if (screen === 'register') {
       return <RegisterView onRegister={handleRegister} onNavigate={setScreen} />
@@ -280,6 +324,18 @@ export default function App() {
     )
   }
 
+  if (screen === 'storefront') {
+    return <StorefrontView packages={INITIAL_PACKAGES} currentUser={currentUser} onSelectPackage={handleSelectPackage} onNavigate={setScreen} onLogout={handleLogout} />
+  }
+
+  if (screen === 'checkout') {
+    return <PackageCheckoutView packages={INITIAL_PACKAGES} selectedPackageId={selectedPackageId} currentUser={currentUser} onChangeSelectedPackage={setSelectedPackageId} onCreateOrder={handleCreateOrder} onNavigate={setScreen} />
+  }
+
+  if (screen === 'order-created' && createdOrder) {
+    return <main className="checkout-page"><button className="checkout-back" type="button" onClick={() => setScreen('storefront')}>← Quay lại cửa hàng</button><section className="checkout-summary order-created-card"><p className="store-eyebrow">THÔNG TIN ĐƠN</p><h1>Đơn hàng đã được chuẩn bị</h1><p className="order-code">{createdOrder.order_code}</p><div className="summary-line"><span>Gói</span><strong>{createdOrder.package_name}</strong></div><div className="summary-line"><span>Số lượng</span><strong>{createdOrder.quantity} gói</strong></div><div className="summary-line"><span>Credit dự kiến</span><strong>{createdOrder.credits_amount.toLocaleString('vi-VN')}</strong></div><div className="summary-total"><span>Tổng tiền</span><strong>{createdOrder.amount_vnd.toLocaleString('vi-VN')}₫</strong></div><p className="checkout-disclaimer">Bản kết nối hiện tại tạo mã đơn trong phiên trình duyệt. Đơn chưa được lưu vào Supabase và chưa tạo QR/ghi nhận thanh toán SePay.</p><button className="package-buy package-buy-featured summary-submit" type="button" onClick={() => setScreen('storefront')}>Về cửa hàng</button></section></main>
+  }
+
   // Đã đăng nhập thành công: Hiển thị Dashboard
   const screenMeta = SCREENS_META.find((item) => item.id === screen)
   return (
@@ -304,6 +360,7 @@ export default function App() {
         <button className="primary-button" type="button" onClick={handleLogout} style={{ marginTop: '20px' }}>
           Đăng xuất
         </button>
+        <button className="store-secondary-button account-store-button" type="button" onClick={() => setScreen('storefront')}>Tới cửa hàng gói credit</button>
       </section>
     </main>
   )
