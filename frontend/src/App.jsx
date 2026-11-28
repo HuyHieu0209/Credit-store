@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react'
 import { LoginView } from './views/public/LoginView.jsx'
 import { RegisterView } from './views/public/RegisterView.jsx'
+import { ForgotPasswordOtpView } from './views/public/ForgotPasswordOtpView.jsx'
+import { ResetPasswordView } from './views/public/ResetPasswordView.jsx'
 import { SCREENS_META } from './data/mockData.js'
 import { supabase } from './lib/supabase.js'
-import { fetchUserProfile, registerUserBackend } from './lib/api.js'
+import {
+  fetchUserProfile,
+  registerUserBackend,
+  requestForgotOtp,
+  verifyForgotOtp,
+  submitResetPassword,
+} from './lib/api.js'
 import './App.css'
 
 function formatAuthError(msg) {
@@ -34,7 +42,10 @@ export default function App() {
   const [authError, setAuthError] = useState(null)
   const [loadingProfile, setLoadingProfile] = useState(true)
 
-  // 1. Khởi tạo session ban đầu và lắng nghe sự thay đổi Auth State
+  // Lưu trữ dữ liệu phiên khôi phục mật khẩu (Email và ResetToken sau khi xác thực OTP)
+  const [resetFlowData, setResetFlowData] = useState({ email: '', resetToken: '' })
+
+  // 1. Khởi tạo session ban đầu và lắng nghe sự thay đổi Auth State (hỗ trợ cả Google OAuth redirect)
   useEffect(() => {
     let mounted = true
 
@@ -65,7 +76,7 @@ export default function App() {
     }
   }, [])
 
-  // 2. Tải và đồng bộ profile người dùng khi session thay đổi
+  // 2. Tải và đồng bộ profile người dùng khi session thay đổi (hỗ trợ cả Email & Google Login)
   useEffect(() => {
     let active = true
 
@@ -80,7 +91,7 @@ export default function App() {
     async function loadUserProfile() {
       let profile = null
 
-      // Bước 1: Thử truy vấn trực tiếp từ Supabase client (hoạt động khi đã cấu hình RLS policy)
+      // Bước 1: Thử truy vấn trực tiếp từ Supabase client (khi đã cấu hình RLS policy)
       try {
         const { data, error } = await supabase
           .from('profiles')
@@ -95,7 +106,8 @@ export default function App() {
         // Tiếp tục bước 2
       }
 
-      // Bước 2: Nếu chưa có profile hoặc RLS chặn, gọi backend API (service role bypass RLS & tự động khởi tạo)
+      // Bước 2: Nếu chưa có profile hoặc RLS chặn (hoặc user mới đăng nhập lần đầu qua Google),
+      // gọi backend API (service role bypass RLS & tự động khởi tạo profile với role User)
       if (!profile && session.access_token) {
         const { data: backendProfile } = await fetchUserProfile(session.access_token)
         if (backendProfile) {
@@ -111,8 +123,8 @@ export default function App() {
         setScreen(profile.role === 'admin' ? 'admin-dashboard' : 'user-dashboard')
         setLoadingProfile(false)
       } else {
-        // Trường hợp cả trực tiếp và backend đều không lấy được
-        const errMsg = 'Tài khoản chưa có hồ sơ trong bảng profiles. Vui lòng đảm bảo backend Express đang chạy hoặc đã thực thi file backend/sql/profiles_auth.sql trong Supabase.'
+        const errMsg =
+          'Tài khoản chưa có hồ sơ trong bảng profiles. Vui lòng đảm bảo backend Express đang chạy hoặc đã thực thi file backend/sql/profiles_auth.sql trong Supabase.'
         setAuthError(errMsg)
         setCurrentUser(null)
         setLoadingProfile(false)
@@ -124,7 +136,7 @@ export default function App() {
     return () => { active = false }
   }, [session])
 
-  // Xử lý Đăng nhập
+  // 01. Xử lý Đăng nhập Email + Mật khẩu
   const handleLogin = async (email, password) => {
     setAuthError(null)
     const { error } = await supabase.auth.signInWithPassword({ email, password })
@@ -134,14 +146,26 @@ export default function App() {
     return null
   }
 
-  // Xử lý Đăng ký
+  // 01. Xử lý Đăng nhập Google
+  const handleGoogleLogin = async () => {
+    setAuthError(null)
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+      },
+    })
+    return error ? formatAuthError(error.message) : null
+  }
+
+  // 02. Xử lý Đăng ký tài khoản (mặc định role User)
   const handleRegister = async ({ fullName, email, password }) => {
     setAuthError(null)
 
-    // Thử tạo tài khoản qua backend API trước (tự động verify email và tạo profile ngay lập tức)
+    // Ưu tiên tạo qua backend (tự động verify email và tạo record trong bảng profiles)
     const backendResult = await registerUserBackend({ fullName, email, password })
     if (backendResult?.success) {
-      // Sau khi backend tạo tài khoản thành công, tự động đăng nhập luôn
+      // Sau khi tạo thành công, tự động đăng nhập luôn
       const { error: loginError } = await supabase.auth.signInWithPassword({ email, password })
       if (!loginError) {
         return { success: true }
@@ -149,12 +173,11 @@ export default function App() {
       return { success: true, message: 'Đăng ký thành công! Hãy đăng nhập bằng tài khoản vừa tạo.' }
     }
 
-    // Nếu backend báo lỗi xác thực cụ thể (như email đã tồn tại), trả về lỗi
     if (backendResult?.error && !backendResult.error.includes('Không thể kết nối đến máy chủ')) {
       return { error: backendResult.error }
     }
 
-    // Fallback: Đăng ký trực tiếp qua Supabase Auth SDK nếu backend không phản hồi
+    // Fallback: Đăng ký trực tiếp qua Supabase Auth SDK
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
@@ -168,7 +191,6 @@ export default function App() {
       return { error: formatAuthError(error.message) }
     }
 
-    // Nếu Supabase yêu cầu xác nhận email qua link
     if (!data.session) {
       return { needsEmailConfirmation: true }
     }
@@ -176,39 +198,19 @@ export default function App() {
     return { success: true }
   }
 
-  // Xử lý Đăng nhập Google
-  const handleGoogleLogin = async () => {
-    setAuthError(null)
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    })
-    return error ? formatAuthError(error.message) : null
+  // 03. Yêu cầu mã OTP khôi phục mật khẩu
+  const handleRequestForgotOtp = async (email) => {
+    return await requestForgotOtp(email)
   }
 
-  // Yêu cầu mã khôi phục mật khẩu
-  const handleRequestPasswordOtp = async (email) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    })
-    return error ? formatAuthError(error.message) : null
+  // 03. Xác thực mã OTP
+  const handleVerifyForgotOtp = async (email, otp) => {
+    return await verifyForgotOtp(email, otp)
   }
 
-  // Xác minh OTP và cập nhật mật khẩu mới
-  const handleVerifyPasswordOtp = async (email, token, password) => {
-    const { error: verifyError } = await supabase.auth.verifyOtp({ email, token, type: 'recovery' })
-    if (verifyError) {
-      return formatAuthError(verifyError.message)
-    }
-    const { error: updateError } = await supabase.auth.updateUser({ password })
-    if (updateError) {
-      return formatAuthError(updateError.message)
-    }
-    await supabase.auth.signOut()
-    setSession(null)
-    setCurrentUser(null)
-    setScreen('login')
-    return null
+  // 04. Đặt lại mật khẩu mới sau khi xác thực OTP
+  const handleSubmitResetPassword = async ({ email, resetToken, newPassword }) => {
+    return await submitResetPassword({ email, resetToken, newPassword })
   }
 
   // Đăng xuất
@@ -231,11 +233,41 @@ export default function App() {
     )
   }
 
-  // Nếu chưa đăng nhập hoặc chưa tải xong currentUser
+  // Nếu chưa đăng nhập: Điều hướng qua các màn hình 01, 02, 03, 04
   if (!session || !currentUser) {
+    // 02: Màn hình Đăng ký
     if (screen === 'register') {
       return <RegisterView onRegister={handleRegister} onNavigate={setScreen} />
     }
+
+    // 03: Màn hình Quên mật khẩu & OTP
+    if (screen === 'forgot-password') {
+      return (
+        <ForgotPasswordOtpView
+          onRequestOtp={handleRequestForgotOtp}
+          onVerifyOtp={handleVerifyForgotOtp}
+          onSuccess={({ email, resetToken }) => {
+            setResetFlowData({ email, resetToken })
+            setScreen('reset-password')
+          }}
+          onNavigate={setScreen}
+        />
+      )
+    }
+
+    // 04: Màn hình Đặt lại mật khẩu
+    if (screen === 'reset-password') {
+      return (
+        <ResetPasswordView
+          email={resetFlowData.email}
+          resetToken={resetFlowData.resetToken}
+          onSubmitReset={handleSubmitResetPassword}
+          onNavigate={setScreen}
+        />
+      )
+    }
+
+    // 01: Màn hình Đăng nhập (Mặc định)
     return (
       <LoginView
         uiStateMode={authError ? 'error' : 'normal'}
@@ -243,14 +275,12 @@ export default function App() {
         onDismissError={() => setAuthError(null)}
         onLogin={handleLogin}
         onGoogleLogin={handleGoogleLogin}
-        onRequestPasswordOtp={handleRequestPasswordOtp}
-        onVerifyPasswordOtp={handleVerifyPasswordOtp}
         onNavigate={setScreen}
       />
     )
   }
 
-  // Đã đăng nhập thành công
+  // Đã đăng nhập thành công: Hiển thị Dashboard
   const screenMeta = SCREENS_META.find((item) => item.id === screen)
   return (
     <main className="login-page">
@@ -267,11 +297,11 @@ export default function App() {
           <strong>{currentUser.email}</strong>
           <span>Số dư credit</span>
           <strong>{Number(currentUser.credit_balance || 0).toLocaleString('vi-VN')} credits</strong>
-          <span>Vai trò</span>
-          <strong>{currentUser.role}</strong>
+          <span>Vai trò tài khoản</span>
+          <strong>{currentUser.role === 'admin' ? 'Admin' : 'User'}</strong>
         </div>
 
-        <button className="primary-button" type="submit" onClick={handleLogout} style={{ marginTop: '20px' }}>
+        <button className="primary-button" type="button" onClick={handleLogout} style={{ marginTop: '20px' }}>
           Đăng xuất
         </button>
       </section>
