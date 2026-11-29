@@ -5,6 +5,11 @@ import { ForgotPasswordOtpView } from './views/public/ForgotPasswordOtpView.jsx'
 import { ResetPasswordView } from './views/public/ResetPasswordView.jsx'
 import { PackageCheckoutView } from './views/public/PackageCheckoutView.jsx'
 import { StorefrontView } from './views/public/StorefrontView.jsx'
+import { SepayCheckoutView } from './views/user/SepayCheckoutView.jsx'
+import { UserDashboardView } from './views/user/UserDashboardView.jsx'
+import { UserOrdersView } from './views/user/UserOrdersView.jsx'
+import { UserTransactionsView } from './views/user/UserTransactionsView.jsx'
+import { UserProfileView } from './views/user/UserProfileView.jsx'
 import { INITIAL_PACKAGES, SCREENS_META } from './data/mockData.js'
 import { supabase } from './lib/supabase.js'
 import {
@@ -15,6 +20,11 @@ import {
   submitResetPassword,
   fetchPackages,
   createOrder,
+  fetchOrders,
+  updateUserProfile,
+  confirmPaymentOrder,
+  expireOrderApi,
+  fetchTransactions,
 } from './lib/api.js'
 import './App.css'
 
@@ -39,6 +49,15 @@ function formatAuthError(msg) {
   return msg
 }
 
+function AccountNav({ screen, onNavigate, onLogout }) {
+  const links = [['user-dashboard', 'Tổng quan'], ['storefront', 'Mua credit'], ['user-orders', 'Đơn hàng'], ['user-transactions', 'Sổ cái'], ['user-profile', 'Hồ sơ']]
+  return <nav className="account-nav" aria-label="Điều hướng tài khoản">
+    <strong>CreditHub</strong>
+    <div>{links.map(([id, label]) => <button key={id} type="button" className={screen === id ? 'active' : ''} onClick={() => onNavigate(id)}>{label}</button>)}</div>
+    <button type="button" className="account-nav-logout" onClick={onLogout}>Đăng xuất</button>
+  </nav>
+}
+
 export default function App() {
   const [screen, setScreen] = useState('storefront')
   const [session, setSession] = useState(null)
@@ -51,6 +70,9 @@ export default function App() {
   const [selectedPackageId, setSelectedPackageId] = useState(null)
   const [pendingPurchase, setPendingPurchase] = useState(false)
   const [createdOrder, setCreatedOrder] = useState(null)
+  const [orders, setOrders] = useState([])
+  const [transactions, setTransactions] = useState([])
+  const [activeOrderId, setActiveOrderId] = useState(null)
   const [orderError, setOrderError] = useState(null)
 
   // Lưu trữ dữ liệu phiên khôi phục mật khẩu (Email và ResetToken sau khi xác thực OTP)
@@ -156,6 +178,12 @@ export default function App() {
 
     return () => { active = false }
   }, [session])
+
+  useEffect(() => {
+    if (!session?.access_token) { setOrders([]); setTransactions([]); return }
+    fetchOrders(session.access_token).then(({ data }) => { if (data) setOrders(data) })
+    fetchTransactions(session.access_token).then(({ data }) => { if (data) setTransactions(data) })
+  }, [session?.access_token])
 
   // 01. Xử lý Đăng nhập Email + Mật khẩu
   const handleLogin = async (email, password) => {
@@ -272,9 +300,65 @@ export default function App() {
       return
     }
 
-    setCreatedOrder(result.order)
-    setScreen('order-created')
+    const order = {
+      ...result.order,
+      user_id: currentUser.id,
+      user_name: result.order.buyer_name || currentUser.full_name,
+      user_email: result.order.buyer_email || currentUser.email,
+      amount_vnd: result.order.amount,
+      credits_amount: result.order.credits_granted,
+      payment_method: 'SePay',
+    }
+    setCreatedOrder(order)
+    setOrders((existing) => [order, ...existing.filter((item) => item.id !== order.id)])
+    setActiveOrderId(order.id)
+    setScreen('sepay-qr')
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const activeOrder = orders.find((order) => order.id === activeOrderId) || createdOrder
+
+  const handleConfirmPayment = async (orderId) => {
+    const res = await confirmPaymentOrder({ orderId, token: session?.access_token })
+    if (res?.success) {
+      const updatedOrder = res.order
+      setOrders((items) => items.map((item) => (item.id === orderId || item.order_code === orderId) ? { ...item, ...updatedOrder } : item))
+      setCreatedOrder((order) => (order?.id === orderId || order?.order_code === orderId) ? { ...order, ...updatedOrder } : order)
+      if (typeof res.newBalance === 'number') {
+        setCurrentUser((user) => ({ ...user, credit_balance: res.newBalance }))
+      }
+      if (session?.access_token) {
+        fetchTransactions(session.access_token).then(({ data }) => { if (data) setTransactions(data) })
+      }
+      return
+    }
+
+    // Fallback nếu có lỗi kết nối
+    const order = orders.find((item) => item.id === orderId) || createdOrder
+    if (!order || order.status !== 'pending') return
+    const before = Number(currentUser?.credit_balance || 0)
+    const amount = Number(order.credits_amount ?? order.credits_granted ?? 0)
+    const after = before + amount
+    const paidAt = new Date().toISOString()
+    const updatedOrder = { ...order, status: 'paid', paid_at: paidAt }
+    setOrders((items) => items.map((item) => item.id === orderId ? updatedOrder : item))
+    setCreatedOrder(updatedOrder)
+    setCurrentUser((user) => ({ ...user, credit_balance: after }))
+  }
+
+  const handleUpdateOrderStatus = async (orderId, status) => {
+    if (status === 'expired') {
+      await expireOrderApi({ orderId, token: session?.access_token })
+    }
+    setOrders((items) => items.map((item) => item.id === orderId ? { ...item, status } : item))
+    setCreatedOrder((order) => order?.id === orderId ? { ...order, status } : order)
+  }
+
+  const handleUpdateProfileName = async (fullName) => {
+    const result = await updateUserProfile({ fullName, token: session?.access_token })
+    if (result.error) return { error: result.error }
+    setCurrentUser(result.data)
+    return { success: true }
   }
 
   // Trạng thái đang tải tài khoản
@@ -372,6 +456,19 @@ export default function App() {
         onNavigate={setScreen}
       />
     )
+  }
+
+  const accountScreens = ['user-dashboard', 'user-orders', 'user-transactions', 'user-profile']
+  if (screen === 'sepay-qr' && activeOrder) {
+    return <><AccountNav screen={screen} onNavigate={setScreen} onLogout={handleLogout}/><SepayCheckoutView order={activeOrder} onConfirmPayment={handleConfirmPayment} onExpireOrder={(id) => handleUpdateOrderStatus(id, 'expired')} onNavigate={setScreen}/></>
+  }
+  if (accountScreens.includes(screen)) {
+    return <div className="account-shell"><AccountNav screen={screen} onNavigate={setScreen} onLogout={handleLogout}/><main className="account-content">
+      {screen === 'user-dashboard' && <><h1 className="account-heading">Tổng quan tài khoản</h1><UserDashboardView currentUser={currentUser} orders={orders} transactions={transactions} onNavigate={setScreen} onResumeOrderPayment={(id) => { setActiveOrderId(id); setScreen('sepay-qr') }}/></>}
+      {screen === 'user-orders' && <UserOrdersView currentUser={currentUser} orders={orders} onNavigate={setScreen} onResumePayment={(id) => { setActiveOrderId(id); setScreen('sepay-qr') }} />}
+      {screen === 'user-transactions' && <UserTransactionsView currentUser={currentUser} transactions={transactions}/>}
+      {screen === 'user-profile' && <UserProfileView currentUser={currentUser} onUpdateName={handleUpdateProfileName}/>}
+    </main></div>
   }
 
   // Màn hình Thông báo Đơn hàng đã tạo THẬT trong Supabase

@@ -51,3 +51,32 @@ export const INITIAL_PACKAGES = [
 
 export const formatNumber = (value) => Number(value || 0).toLocaleString('vi-VN')
 export const formatVND = (value) => `${formatNumber(value)}₫`
+
+export const SEPAY_BANK_INFO = {
+  bankName: 'MB Bank (Ngân hàng TMCP Quân Đội)',
+  bankShort: 'MB Bank',
+  bankBin: '970422',
+  accountNumber: '098765432100',
+  accountHolder: 'CONG TY TNHH CREDITHUB VIET NAM',
+  branch: 'Chi nhánh TP. Hồ Chí Minh',
+}
+
+// Dữ liệu minh họa từ prototype ZIP. ID người dùng không khớp với Supabase Auth.
+export const INITIAL_ORDERS = [
+  { id: 'ord-101', order_code: 'DH26112801', user_id: 'usr-001', user_name: 'Nguyễn Minh Quân', user_email: 'minhquan.nguyen@techviet.vn', package_id: 'pkg-standard', package_name: 'Gói Tiêu Chuẩn', quantity: 1, credits_amount: 1500, amount_vnd: 270000, status: 'pending', payment_method: 'SePay', transfer_content: 'SEVQR DH26112801', created_at: '2026-11-28T07:42:00Z' },
+  { id: 'ord-102', order_code: 'DH26112504', user_id: 'usr-001', user_name: 'Nguyễn Minh Quân', user_email: 'minhquan.nguyen@techviet.vn', package_id: 'pkg-standard', package_name: 'Gói Tiêu Chuẩn', quantity: 1, credits_amount: 1500, amount_vnd: 270000, status: 'paid', payment_method: 'SePay', transfer_content: 'SEVQR DH26112504', created_at: '2026-11-25T10:12:00Z', paid_at: '2026-11-25T10:13:18Z' },
+  { id: 'ord-103', order_code: 'DH26112209', user_id: 'usr-002', user_name: 'Trần Thị Thu Hà', user_email: 'thuha.tran@growthlab.vn', package_id: 'pkg-pro', package_name: 'Gói Chuyên Nghiệp', quantity: 1, credits_amount: 5000, amount_vnd: 790000, status: 'paid', payment_method: 'SePay', transfer_content: 'SEVQR DH26112209', created_at: '2026-11-22T15:05:00Z', paid_at: '2026-11-22T15:06:10Z' },
+  { id: 'ord-104', order_code: 'DH26111912', user_id: 'usr-001', user_name: 'Nguyễn Minh Quân', user_email: 'minhquan.nguyen@techviet.vn', package_id: 'pkg-starter', package_name: 'Gói Khởi Đầu', quantity: 1, credits_amount: 500, amount_vnd: 100000, status: 'paid', payment_method: 'SePay', transfer_content: 'SEVQR DH26111912', created_at: '2026-11-19T09:20:00Z', paid_at: '2026-11-19T09:21:04Z' },
+  { id: 'ord-105', order_code: 'DH26111507', user_id: 'usr-001', user_name: 'Nguyễn Minh Quân', user_email: 'minhquan.nguyen@techviet.vn', package_id: 'pkg-pro', package_name: 'Gói Chuyên Nghiệp', quantity: 1, credits_amount: 5000, amount_vnd: 790000, status: 'expired', payment_method: 'SePay', transfer_content: 'SEVQR DH26111507', created_at: '2026-11-15T18:30:00Z' },
+]
+
+export const INITIAL_TRANSACTIONS = [
+  { id: 'txn-505', user_id: 'usr-001', user_name: 'Nguyễn Minh Quân', type: 'credit_out', amount: 250, balance_before: 1700, balance_after: 1450, description: 'Sử dụng dịch vụ xử lý batch API #B-904', created_at: '2026-11-27T16:40:00Z' },
+  { id: 'txn-504', user_id: 'usr-001', user_name: 'Nguyễn Minh Quân', type: 'credit_out', amount: 150, balance_before: 1850, balance_after: 1700, description: 'Xuất báo cáo phân tích dữ liệu tháng 11', created_at: '2026-11-26T11:20:00Z' },
+  { id: 'txn-503', user_id: 'usr-001', user_name: 'Nguyễn Minh Quân', order_id: 'ord-102', order_code: 'DH26112504', type: 'credit_in', amount: 1500, balance_before: 350, balance_after: 1850, description: 'Nạp thành công Gói Tiêu Chuẩn qua SePay (DH26112504)', created_at: '2026-11-25T10:13:18Z' },
+  { id: 'txn-499', user_id: 'usr-002', user_name: 'Trần Thị Thu Hà', order_id: 'ord-103', order_code: 'DH26112209', type: 'credit_in', amount: 5000, balance_before: 0, balance_after: 5000, description: 'Nạp thành công Gói Chuyên Nghiệp qua SePay (DH26112209)', created_at: '2026-11-22T15:06:10Z' },
+]
+
+export const formatDateTime = (value) => new Intl.DateTimeFormat('vi-VN', {
+  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+}).format(new Date(value))
