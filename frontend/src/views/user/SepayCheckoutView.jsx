@@ -9,6 +9,7 @@ export function SepayCheckoutView({ order, onConfirmPayment, onExpireOrder, onNa
   const [secondsLeft, setSecondsLeft] = useState(14 * 60 + 45)
   const [copied, setCopied] = useState('')
   const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState('')
   const amount = Number(order?.amount_vnd ?? order?.amount ?? 0)
   const credits = Number(order?.credits_amount ?? order?.credits_granted ?? 0)
 
@@ -41,8 +42,13 @@ export function SepayCheckoutView({ order, onConfirmPayment, onExpireOrder, onNa
   }
 
   const simulateCheck = () => {
+    setCheckError('')
     setChecking(true)
-    window.setTimeout(() => { setChecking(false); onConfirmPayment(order.id) }, 450)
+    window.setTimeout(async () => {
+      const result = await onConfirmPayment(order.id)
+      setChecking(false)
+      if (result?.error) setCheckError(result.error)
+    }, 450)
   }
 
   return <main className="sepay-page">
@@ -53,7 +59,7 @@ export function SepayCheckoutView({ order, onConfirmPayment, onExpireOrder, onNa
 
     <div className="sepay-columns"><section className="sepay-panel sepay-qr-panel"><VietQrGraphic orderCode={order.order_code} amountVnd={amount} isPaid={order.status === 'paid'}/></section><section className="sepay-panel sepay-info-panel"><header><h2>Thông tin chuyển khoản</h2><p>Đối chiếu đúng số tiền và nội dung trước khi chuyển.</p></header><div className="bank-info-list">{rows.map(([label, value, copy]) => <div className="bank-info-row" key={label}><div><small>{label}</small><strong>{value}</strong></div>{order.status === 'pending' && <button type="button" onClick={() => copyValue(label, copy)}>{copied === label ? 'Đã chép ✓' : 'Sao chép'}</button>}</div>)}</div>
 
-      {order.status === 'pending' && <div className="sepay-demo-controls"><button type="button" disabled={checking} onClick={simulateCheck}>{checking ? 'Đang kiểm tra…' : 'Kiểm tra / Xác nhận (demo)'}</button><button type="button" className="expire-demo-button" onClick={() => onExpireOrder(order.id)}>Giả lập hết hạn</button><p>Đây là mô phỏng giao diện từ prototype. Nút xác nhận chưa kiểm tra giao dịch SePay thật và không nên dùng khi production.</p></div>}
+      {order.status === 'pending' && <div className="sepay-demo-controls"><button type="button" disabled={checking} onClick={simulateCheck}>{checking ? 'Đang kiểm tra…' : 'Kiểm tra thanh toán'}</button><button type="button" className="expire-demo-button" onClick={() => onExpireOrder(order.id)}>Đánh dấu hết hạn</button>{checkError && <p role="alert">{checkError}</p>}<p>Trạng thái chỉ được chuyển sang đã thanh toán sau khi quản trị viên đối soát giao dịch. QR trên màn hình hiện là hình minh họa; chưa kết nối xác nhận SePay thật.</p></div>}
       {order.status === 'paid' && <div className="receipt-box"><h3>Biên nhận</h3><div><span>Mã đơn</span><strong>{order.order_code}</strong></div><div><span>Gói credit</span><strong>{order.package_name}</strong></div><div><span>Số tiền</span><strong>{formatVND(amount)}</strong></div><div><span>Thời gian cập nhật</span><strong>{formatDateTime(order.paid_at || new Date().toISOString())}</strong></div><div><span>Trạng thái</span><StatusBadge status="paid"/></div></div>}
     </section></div>
   </main>

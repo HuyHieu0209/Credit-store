@@ -40,7 +40,7 @@ async function getTransactions(req, res) {
         amount: Math.abs(delta),
         balance_before: before,
         balance_after: after,
-        description: defaultDesc,
+        description: txn.description || defaultDesc,
         created_at: txn.created_at,
       };
     });

@@ -37,7 +37,33 @@ async function optionalAuth(req, res, next) {
   next();
 }
 
+// Middleware phân quyền Quản trị viên (Admin)
+async function requireAdmin(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Vui lòng đăng nhập trước khi thực hiện.' });
+  }
+
+  try {
+    const { data: profile, error } = await supabaseAdmin
+      .from('profiles')
+      .select('role')
+      .eq('id', req.user.id)
+      .maybeSingle();
+
+    if (error || !profile || profile.role !== 'admin') {
+      return res.status(403).json({ error: 'Quyền truy cập bị từ chối: Yêu cầu vai trò Quản trị viên (Admin).' });
+    }
+
+    req.userRole = profile.role;
+    next();
+  } catch (err) {
+    console.error('Lỗi kiểm tra quyền admin:', err);
+    return res.status(500).json({ error: 'Lỗi máy chủ khi kiểm tra quyền hạn.' });
+  }
+}
+
 module.exports = {
   authenticateToken,
   optionalAuth,
+  requireAdmin,
 };

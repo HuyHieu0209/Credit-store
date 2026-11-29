@@ -6,6 +6,7 @@ const orderRoutes = require('./orderRoutes');
 const authRoutes = require('./authRoutes');
 const transactionRoutes = require('./transactionRoutes');
 const sepayRoutes = require('./sepayRoutes');
+const adminRoutes = require('./adminRoutes');
 
 // API Health check
 router.get('/health', (req, res) => {
@@ -18,5 +19,6 @@ router.use('/orders', orderRoutes);
 router.use('/auth', authRoutes);
 router.use('/transactions', transactionRoutes);
 router.use('/sepay', sepayRoutes);
+router.use('/admin', adminRoutes);
 
 module.exports = router;

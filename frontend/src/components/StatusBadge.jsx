@@ -5,6 +5,7 @@ const STATUS = {
   failed: ['Thất bại', 'failed'], expired: ['Hết hạn', 'expired'],
   credit_in: ['Cộng credit', 'paid'], credit_out: ['Trừ credit', 'expired'],
   user: ['Người dùng', 'expired'], admin: ['Quản trị viên', 'paid'],
+  active: ['Đang mở bán', 'paid'], inactive: ['Đang tạm ẩn', 'expired'],
 }
 
 export function StatusBadge({ status, className = '' }) {
