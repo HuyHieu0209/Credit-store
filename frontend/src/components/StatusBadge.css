@@ -1,0 +1,6 @@
+.status-badge { display:inline-flex; align-items:center; gap:6px; padding:5px 9px; border:1px solid transparent; border-radius:7px; font-size:10px; font-weight:700; white-space:nowrap; }
+.status-badge i { width:6px; height:6px; border-radius:50%; background:currentColor; }
+.status-pending { color:#9a6500; background:#fff8e8; border-color:#f1d79c; }
+.status-paid { color:#147449; background:#ebf8f1; border-color:#b8e5ce; }
+.status-failed { color:#b23742; background:#fff0f0; border-color:#f3c3c7; }
+.status-expired { color:#657187; background:#f1f3f6; border-color:#dce1e8; }

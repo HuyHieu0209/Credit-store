@@ -70,3 +70,13 @@
 .account-summary { display: grid; grid-template-columns: 1fr auto; gap: 12px; margin: 25px 0; padding: 16px; border: 1px solid #e9edf4; border-radius: 10px; color: #7b879b; background: #fafbfc; font-size: 12px; }
 .account-summary strong { color: #253550; text-align: right; }
 @media (max-width: 520px) { .login-page { justify-content: flex-start; padding: 34px 15px 20px; } .login-card { padding: 29px 23px 24px; } .login-heading h1 { font-size: 23px; } .login-footer { margin-top: auto; padding-top: 25px; } }
+.account-shell { min-height:100vh; background:#f5f7fb; }
+.account-nav { position:sticky; top:0; z-index:5; display:flex; align-items:center; justify-content:space-between; gap:18px; min-height:62px; padding:0 max(24px,calc((100vw - 1120px)/2)); border-bottom:1px solid #e5eaf2; background:rgba(255,255,255,.96); }
+.account-nav > strong { color:#245bd0; font-size:17px; }
+.account-nav > div { display:flex; align-items:center; gap:5px; }
+.account-nav button { border:0; border-radius:7px; padding:9px 11px; color:#5d6c84; background:transparent; font:inherit; font-size:12px; cursor:pointer; }
+.account-nav button.active { color:#235dd4; background:#edf3ff; font-weight:700; }
+.account-nav .account-nav-logout { color:#9c3e46; }
+.account-content { width:min(1120px,calc(100% - 36px)); margin:0 auto; padding:30px 0 60px; }
+.account-heading { margin:0 0 18px; color:#1c2b45; font-size:24px; }
+@media(max-width:720px){.account-nav{align-items:flex-start;flex-wrap:wrap;padding:12px 16px}.account-nav>div{order:3;width:100%;overflow:auto}.account-nav button{white-space:nowrap}.account-content{width:calc(100% - 24px);padding-top:20px}}

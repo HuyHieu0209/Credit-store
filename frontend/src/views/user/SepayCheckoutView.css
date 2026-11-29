@@ -1,0 +1,39 @@
+.sepay-page { max-width:1100px; min-height:70vh; margin:0 auto; padding:34px 28px 60px; color:#1c2b45; }
+.sepay-order-header { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:18px; padding:21px 23px; border:1px solid #e1e7ef; border-radius:13px; background:#fff; }
+.sepay-title-row { display:flex; align-items:center; gap:12px; }
+.sepay-title-row .store-eyebrow { margin:0; }
+.sepay-order-header h1 { margin:8px 0 0; color:#1c2b45; font-size:22px; }
+.sepay-order-header p:last-child { margin:5px 0 0; color:#77839a; font-size:11px; }
+.sepay-countdown { display:grid; gap:4px; padding:10px 14px; border:1px solid #f0d99b; border-radius:9px; color:#8a5b00; background:#fff8e7; text-align:center; }
+.sepay-countdown span { font-size:9px; }
+.sepay-countdown strong { font:700 19px ui-monospace,Consolas,monospace; }
+.payment-result { display:flex; align-items:center; gap:13px; margin-bottom:18px; padding:15px 18px; border:1px solid; border-radius:11px; }
+.result-paid { border-color:#b9e3cc; color:#16633f; background:#effaf3; }
+.result-failed { border-color:#efc4c7; color:#92343e; background:#fff3f3; }
+.result-icon { display:grid; place-items:center; flex:0 0 30px; width:30px; height:30px; border-radius:50%; background:#ffffffa8; font-weight:800; }
+.payment-result div:nth-child(2) { flex:1; }
+.payment-result h2 { margin:0; font-size:13px; }
+.payment-result p { margin:4px 0 0; font-size:10px; line-height:1.5; }
+.payment-result button { padding:9px 12px; border:1px solid currentColor; border-radius:8px; color:inherit; background:transparent; font:inherit; font-size:10px; font-weight:700; cursor:pointer; }
+.sepay-columns { display:grid; grid-template-columns:minmax(270px,.8fr) minmax(0,1.25fr); gap:17px; align-items:start; }
+.sepay-panel { padding:20px; border:1px solid #e2e8f1; border-radius:13px; background:#fff; }
+.sepay-qr-panel { display:flex; justify-content:center; }
+.sepay-info-panel > header h2 { margin:0; color:#1e2d47; font-size:15px; }
+.sepay-info-panel > header p { margin:5px 0 15px; color:#8490a3; font-size:10px; }
+.bank-info-list { overflow:hidden; border:1px solid #e4e9f0; border-radius:10px; }
+.bank-info-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:58px; padding:9px 12px; border-bottom:1px solid #edf0f5; }
+.bank-info-row:last-child { border:0; }
+.bank-info-row > div { display:grid; gap:4px; min-width:0; }
+.bank-info-row small { color:#8792a5; font-size:9px; }
+.bank-info-row strong { overflow-wrap:anywhere; color:#283650; font-size:11px; }
+.bank-info-row button { flex:0 0 auto; padding:6px 8px; border:1px solid #e0e6ef; border-radius:7px; color:#56647c; background:white; font:inherit; font-size:9px; font-weight:650; cursor:pointer; }
+.sepay-demo-controls { display:grid; grid-template-columns:1fr auto; gap:9px; margin-top:14px; }
+.sepay-demo-controls > button:first-child { min-height:41px; border:0; border-radius:8px; color:white; background:#2863dc; font:inherit; font-size:10px; font-weight:700; cursor:pointer; }
+.sepay-demo-controls > button:disabled { opacity:.65; cursor:wait; }
+.sepay-demo-controls .expire-demo-button { padding:0 10px; border:1px solid #dfe5ed; border-radius:8px; color:#64718a; background:#fff; font:inherit; font-size:9px; cursor:pointer; }
+.sepay-demo-controls p { grid-column:1/-1; margin:0; color:#8c6e39; font-size:9px; line-height:1.5; }
+.receipt-box { display:grid; gap:9px; margin-top:16px; padding:14px; border:1px solid #bde3ce; border-radius:10px; background:#f4fbf6; }
+.receipt-box h3 { margin:0 0 3px; color:#17653f; font-size:12px; }
+.receipt-box > div { display:flex; align-items:center; justify-content:space-between; gap:10px; color:#78869a; font-size:9px; }
+.receipt-box strong { color:#34435e; text-align:right; font-size:9px; }
+@media(max-width:760px){.sepay-page{padding:24px 16px 44px}.sepay-order-header{align-items:flex-start;flex-direction:column}.sepay-countdown{grid-template-columns:auto auto;align-items:center;text-align:left}.sepay-columns{grid-template-columns:1fr}.payment-result{align-items:flex-start;flex-wrap:wrap}.payment-result button{margin-left:43px}}
