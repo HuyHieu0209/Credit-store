@@ -10,6 +10,11 @@ import { UserDashboardView } from './views/user/UserDashboardView.jsx'
 import { UserOrdersView } from './views/user/UserOrdersView.jsx'
 import { UserTransactionsView } from './views/user/UserTransactionsView.jsx'
 import { UserProfileView } from './views/user/UserProfileView.jsx'
+import { AdminDashboardView } from './views/admin/AdminDashboardView.jsx'
+import { AdminPackagesView } from './views/admin/AdminPackagesView.jsx'
+import { AdminOrdersView } from './views/admin/AdminOrdersView.jsx'
+import { AdminUsersView } from './views/admin/AdminUsersView.jsx'
+import { WorkspaceShell } from './components/WorkspaceShell.jsx'
 import { INITIAL_PACKAGES, SCREENS_META } from './data/mockData.js'
 import { supabase } from './lib/supabase.js'
 import {
@@ -25,6 +30,12 @@ import {
   confirmPaymentOrder,
   expireOrderApi,
   fetchTransactions,
+  fetchAdminOverview,
+  saveAdminPackage,
+  toggleAdminPackage,
+  adjustAdminCredits,
+  approveAdminOrder,
+  cancelAdminOrder,
 } from './lib/api.js'
 import './App.css'
 
@@ -74,6 +85,9 @@ export default function App() {
   const [transactions, setTransactions] = useState([])
   const [activeOrderId, setActiveOrderId] = useState(null)
   const [orderError, setOrderError] = useState(null)
+  const [adminProfiles, setAdminProfiles] = useState([])
+  const [adminPackages, setAdminPackages] = useState([])
+  const [adminError, setAdminError] = useState('')
 
   // Lưu trữ dữ liệu phiên khôi phục mật khẩu (Email và ResetToken sau khi xác thực OTP)
   const [resetFlowData, setResetFlowData] = useState({ email: '', resetToken: '' })
@@ -163,7 +177,7 @@ export default function App() {
       if (profile) {
         setAuthError(null)
         setCurrentUser(profile)
-        setScreen(pendingPurchase ? 'checkout' : 'storefront')
+        setScreen(pendingPurchase ? 'checkout' : profile.role === 'admin' ? 'admin-dashboard' : 'storefront')
         setLoadingProfile(false)
       } else {
         const errMsg =
@@ -180,10 +194,27 @@ export default function App() {
   }, [session])
 
   useEffect(() => {
-    if (!session?.access_token) { setOrders([]); setTransactions([]); return }
+    if (!session?.access_token || !currentUser) { setOrders([]); setTransactions([]); return }
+    if (currentUser.role === 'admin') return
     fetchOrders(session.access_token).then(({ data }) => { if (data) setOrders(data) })
     fetchTransactions(session.access_token).then(({ data }) => { if (data) setTransactions(data) })
-  }, [session?.access_token])
+  }, [session?.access_token, currentUser?.id, currentUser?.role])
+
+  useEffect(() => {
+    if (currentUser?.role !== 'admin' || !session?.access_token) return
+    fetchAdminOverview(session.access_token).then(({ data, error }) => {
+      if (error) { setAdminError(error); return }
+      setAdminError('')
+      setAdminProfiles(data.profiles || [])
+      setAdminPackages(data.packages || [])
+      setOrders(data.orders || [])
+      setTransactions(data.transactions || [])
+    })
+  }, [currentUser?.id, currentUser?.role, session?.access_token])
+
+  useEffect(() => {
+    if (currentUser && currentUser.role !== 'admin' && screen.startsWith('admin-')) setScreen('user-dashboard')
+  }, [currentUser, screen])
 
   // 01. Xử lý Đăng nhập Email + Mật khẩu
   const handleLogin = async (email, password) => {
@@ -330,34 +361,70 @@ export default function App() {
       if (session?.access_token) {
         fetchTransactions(session.access_token).then(({ data }) => { if (data) setTransactions(data) })
       }
-      return
+      return { success: true }
     }
-
-    // Fallback nếu có lỗi kết nối
-    const order = orders.find((item) => item.id === orderId) || createdOrder
-    if (!order || order.status !== 'pending') return
-    const before = Number(currentUser?.credit_balance || 0)
-    const amount = Number(order.credits_amount ?? order.credits_granted ?? 0)
-    const after = before + amount
-    const paidAt = new Date().toISOString()
-    const updatedOrder = { ...order, status: 'paid', paid_at: paidAt }
-    setOrders((items) => items.map((item) => item.id === orderId ? updatedOrder : item))
-    setCreatedOrder(updatedOrder)
-    setCurrentUser((user) => ({ ...user, credit_balance: after }))
+    return { error: res?.error || 'Chưa nhận được xác nhận thanh toán từ SePay.' }
   }
 
   const handleUpdateOrderStatus = async (orderId, status) => {
     if (status === 'expired') {
-      await expireOrderApi({ orderId, token: session?.access_token })
+      const result = await expireOrderApi({ orderId, token: session?.access_token })
+      if (result?.error) return { error: result.error }
     }
     setOrders((items) => items.map((item) => item.id === orderId ? { ...item, status } : item))
     setCreatedOrder((order) => order?.id === orderId ? { ...order, status } : order)
+    return { success: true }
   }
 
   const handleUpdateProfileName = async (fullName) => {
     const result = await updateUserProfile({ fullName, token: session?.access_token })
     if (result.error) return { error: result.error }
     setCurrentUser(result.data)
+    return { success: true }
+  }
+
+  const refreshAdminData = async () => {
+    const { data, error } = await fetchAdminOverview(session?.access_token)
+    if (error) { setAdminError(error); return { error } }
+    setAdminError('')
+    setAdminProfiles(data.profiles || [])
+    setAdminPackages(data.packages || [])
+    setOrders(data.orders || [])
+    setTransactions(data.transactions || [])
+    return { success: true }
+  }
+
+  const handleSaveAdminPackage = async (packageData, packageId) => {
+    const { error } = await saveAdminPackage({ token: session?.access_token, packageData, packageId })
+    if (error) return { error }
+    return refreshAdminData()
+  }
+
+  const handleToggleAdminPackage = async (packageId) => {
+    const { error } = await toggleAdminPackage({ token: session?.access_token, packageId })
+    if (error) setAdminError(error)
+    else await refreshAdminData()
+  }
+
+  const handleAdjustAdminCredits = async (userId, type, amount, reason) => {
+    const delta = type === 'credit_in' ? Math.abs(amount) : -Math.abs(amount)
+    const { error } = await adjustAdminCredits({ token: session?.access_token, userId, delta, reason })
+    if (error) return { error }
+    await refreshAdminData()
+    return { success: true }
+  }
+
+  const handleApproveAdminOrder = async (orderId) => {
+    const { error } = await approveAdminOrder({ token: session?.access_token, orderId })
+    if (error) return { error }
+    await refreshAdminData()
+    return { success: true }
+  }
+
+  const handleCancelAdminOrder = async (orderId) => {
+    const { error } = await cancelAdminOrder({ token: session?.access_token, orderId })
+    if (error) return { error }
+    await refreshAdminData()
     return { success: true }
   }
 
@@ -429,6 +496,17 @@ export default function App() {
         onNavigate={setScreen}
       />
     )
+  }
+
+  const adminScreens = ['admin-dashboard', 'admin-packages', 'admin-orders', 'admin-users']
+  if (adminScreens.includes(screen) && currentUser.role === 'admin') {
+    return <WorkspaceShell mode="admin" activeScreen={screen} currentUser={currentUser} onNavigate={setScreen} onLogout={handleLogout}>
+      {adminError && <div className="admin-form-error">{adminError} <button type="button" onClick={refreshAdminData}>Thử tải lại</button></div>}
+      {screen === 'admin-dashboard' && <AdminDashboardView profiles={adminProfiles} orders={orders} transactions={transactions} onNavigate={setScreen}/>}
+      {screen === 'admin-packages' && <AdminPackagesView packages={adminPackages} onSavePackage={handleSaveAdminPackage} onToggleActive={handleToggleAdminPackage}/>}
+      {screen === 'admin-orders' && <AdminOrdersView orders={orders} onApprove={handleApproveAdminOrder} onCancel={handleCancelAdminOrder}/>}
+      {screen === 'admin-users' && <AdminUsersView profiles={adminProfiles} onAdjustCredits={handleAdjustAdminCredits}/>}
+    </WorkspaceShell>
   }
 
   // 05: Màn hình Trang chủ khi ĐÃ ĐĂNG NHẬP
