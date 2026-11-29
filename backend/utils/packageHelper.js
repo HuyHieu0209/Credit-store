@@ -17,10 +17,10 @@ function normalizePackage(pkg) {
     credits: pkg.credits,
     price_vnd: pkg.price,
     price: pkg.price,
-    is_popular: pkg.credits === 5000,
+    is_popular: pkg.is_popular ?? pkg.credits === 5000,
     is_active: pkg.is_active ?? true,
-    sort_order: pkg.price,
-    features: defaultFeatures,
+    sort_order: pkg.sort_order ?? pkg.price,
+    features: Array.isArray(pkg.features) && pkg.features.length ? pkg.features : defaultFeatures,
     created_at: pkg.created_at,
   };
 }

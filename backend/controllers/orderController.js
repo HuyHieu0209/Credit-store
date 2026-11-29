@@ -266,6 +266,8 @@ async function expireOrder(req, res) {
       .from('orders')
       .update({ status: 'failed' })
       .or(`id.eq.${id},order_code.eq.${id}`)
+      .eq('user_id', req.user.id)
+      .eq('status', 'pending')
       .select('*')
       .maybeSingle();
 

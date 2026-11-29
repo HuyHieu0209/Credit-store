@@ -245,3 +245,34 @@ export async function fetchTransactions(token) {
   }
 }
 
+async function adminRequest(path, token, options = {}) {
+  try {
+    const res = await fetch(`/api/admin${path}`, {
+      ...options,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(options.headers || {}) },
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || 'Thao tác quản trị không thành công.')
+    return { data, error: null }
+  } catch (err) { return { data: null, error: err.message } }
+}
+
+export async function fetchAdminOverview(token) { return adminRequest('/overview', token) }
+export async function saveAdminPackage({ token, packageData, packageId }) {
+  return adminRequest(packageId ? `/packages/${packageId}` : '/packages', token, {
+    method: packageId ? 'PATCH' : 'POST', body: JSON.stringify(packageData),
+  })
+}
+export async function toggleAdminPackage({ token, packageId }) {
+  return adminRequest(`/packages/${packageId}/toggle`, token, { method: 'POST', body: '{}' })
+}
+export async function adjustAdminCredits({ token, userId, delta, reason }) {
+  return adminRequest(`/users/${userId}/credits`, token, { method: 'POST', body: JSON.stringify({ delta, reason }) })
+}
+export async function approveAdminOrder({ token, orderId }) {
+  return adminRequest(`/orders/${orderId}/approve`, token, { method: 'POST', body: '{}' })
+}
+export async function cancelAdminOrder({ token, orderId }) {
+  return adminRequest(`/orders/${orderId}/cancel`, token, { method: 'POST', body: '{}' })
+}
+
