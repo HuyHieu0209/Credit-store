@@ -1,0 +1,9 @@
+.vietqr-card { display:flex; flex-direction:column; align-items:center; width:min(100%,330px); padding:17px; border:1px solid #e2e8f1; border-radius:13px; background:#fff; }
+.vietqr-heading { display:flex; justify-content:space-between; width:100%; padding:0 0 11px; border-bottom:1px solid #edf0f5; font-size:10px; }
+.vietqr-heading strong { color:#2863dc; }
+.vietqr-heading span { color:#68758d; }
+.vietqr-image { position:relative; margin-top:13px; padding:8px; border:1px solid #edf0f5; border-radius:9px; }
+.vietqr-image svg { display:block; width:200px; height:200px; }
+.vietqr-image.vietqr-paid svg { opacity:.2; }
+.vietqr-image > span { position:absolute; inset:0; display:grid; place-items:center; color:#147449; background:#fffD; font-size:12px; font-weight:800; }
+.vietqr-card > p { margin:10px 0 0; color:#8994a6; text-align:center; font-size:9px; line-height:1.5; }
