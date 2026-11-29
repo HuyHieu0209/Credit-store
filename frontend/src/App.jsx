@@ -15,7 +15,7 @@ import { AdminPackagesView } from './views/admin/AdminPackagesView.jsx'
 import { AdminOrdersView } from './views/admin/AdminOrdersView.jsx'
 import { AdminUsersView } from './views/admin/AdminUsersView.jsx'
 import { WorkspaceShell } from './components/WorkspaceShell.jsx'
-import { INITIAL_PACKAGES, SCREENS_META } from './data/mockData.js'
+import { SCREENS_META } from './data/mockData.js'
 import { supabase } from './lib/supabase.js'
 import {
   fetchUserProfile,
@@ -69,15 +69,70 @@ function AccountNav({ screen, onNavigate, onLogout }) {
   </nav>
 }
 
+// Bảng ánh xạ Screen ID <-> Đường dẫn URL
+const SCREEN_ROUTES = [
+  { screen: 'storefront', path: '/' },
+  { screen: 'login', path: '/login' },
+  { screen: 'register', path: '/register' },
+  { screen: 'forgot-password', path: '/forgot-password' },
+  { screen: 'reset-password', path: '/reset-password' },
+  { screen: 'checkout', path: '/checkout' },
+  { screen: 'sepay-qr', path: '/payment' },
+  { screen: 'user-dashboard', path: '/user/dashboard' },
+  { screen: 'user-orders', path: '/user/orders' },
+  { screen: 'user-transactions', path: '/user/transactions' },
+  { screen: 'user-profile', path: '/user/profile' },
+  { screen: 'admin-dashboard', path: '/admin/dashboard' },
+  { screen: 'admin-packages', path: '/admin/packages' },
+  { screen: 'admin-orders', path: '/admin/orders' },
+  { screen: 'admin-users', path: '/admin/users' },
+]
+
+function getScreenFromPath(pathname) {
+  const cleanPath = pathname.replace(/\/+$/, '') || '/'
+  const found = SCREEN_ROUTES.find((r) => r.path === cleanPath)
+  if (found) return found.screen
+  if (cleanPath.startsWith('/user')) return 'user-dashboard'
+  if (cleanPath.startsWith('/admin')) return 'admin-dashboard'
+  return 'storefront'
+}
+
+function getPathFromScreen(screenId) {
+  const found = SCREEN_ROUTES.find((r) => r.screen === screenId)
+  return found ? found.path : '/'
+}
+
 export default function App() {
-  const [screen, setScreen] = useState('storefront')
+  const [screen, setScreenState] = useState(() => getScreenFromPath(window.location.pathname))
+
+  const setScreen = (nextScreen, replace = false) => {
+    setScreenState(nextScreen)
+    const targetPath = getPathFromScreen(nextScreen)
+    if (window.location.pathname !== targetPath) {
+      if (replace) {
+        window.history.replaceState({ screen: nextScreen }, '', targetPath)
+      } else {
+        window.history.pushState({ screen: nextScreen }, '', targetPath)
+      }
+    }
+  }
+
+  // Lắng nghe sự kiện Back / Forward của trình duyệt
+  useEffect(() => {
+    const handlePopState = () => {
+      const targetScreen = getScreenFromPath(window.location.pathname)
+      setScreenState(targetScreen)
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
   const [session, setSession] = useState(null)
   const [currentUser, setCurrentUser] = useState(null)
   const [authError, setAuthError] = useState(null)
   const [loadingProfile, setLoadingProfile] = useState(true)
 
   // Danh sách gói credit tải từ database Supabase thật
-  const [packages, setPackages] = useState(INITIAL_PACKAGES)
+  const [packages, setPackages] = useState([])
   const [selectedPackageId, setSelectedPackageId] = useState(null)
   const [pendingPurchase, setPendingPurchase] = useState(false)
   const [createdOrder, setCreatedOrder] = useState(null)
@@ -177,7 +232,23 @@ export default function App() {
       if (profile) {
         setAuthError(null)
         setCurrentUser(profile)
-        setScreen(pendingPurchase ? 'checkout' : profile.role === 'admin' ? 'admin-dashboard' : 'storefront')
+        if (pendingPurchase) {
+          setScreen('checkout')
+        } else {
+          setScreenState((current) => {
+            let next = current
+            if (current === 'login' || current === 'register') {
+              next = profile.role === 'admin' ? 'admin-dashboard' : 'user-dashboard'
+            } else if (current === 'storefront' && profile.role === 'admin') {
+              next = 'admin-dashboard'
+            }
+            const targetPath = getPathFromScreen(next)
+            if (window.location.pathname !== targetPath) {
+              window.history.replaceState({ screen: next }, '', targetPath)
+            }
+            return next
+          })
+        }
         setLoadingProfile(false)
       } else {
         const errMsg =
